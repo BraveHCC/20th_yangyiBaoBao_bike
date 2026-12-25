@@ -1,0 +1,28 @@
+#ifndef __PACKET_H__
+#define __PACKET_H__
+//用户接收一帧数据，并做CRC校验
+#include "zf_common_headfile.h"
+
+// 1：只打印原始帧，不做任何解算 0：正常解算
+#define RAW_IMU_DUMP   0
+#define MAX_PACKET_LEN          (2048)
+
+extern uint32_t frame_count;
+
+typedef struct
+{
+    uint32_t ofs;
+    uint8_t  buf[MAX_PACKET_LEN];    /* total frame buffer */
+    uint16_t payload_len;
+    uint16_t len;                   /* total frame len */
+    uint8_t  type;
+}packet_t;
+
+
+/* packet Rx API */
+typedef void (*on_data_received_event)(packet_t *pkt);
+void packet_decode_init(packet_t *pkt, on_data_received_event rx_handler);
+uint32_t packet_decode(uint8_t c);
+
+#endif
+

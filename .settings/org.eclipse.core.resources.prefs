@@ -1,0 +1,6 @@
+eclipse.preferences.version=1
+encoding//code/FOC/FOC_uart.c=UTF-8
+encoding//code/control/balance.c=UTF-8
+encoding//code/imu_data_decode/imu_data_decode_ch100.c=UTF-8
+encoding//code/packet/packet.c=UTF-8
+encoding/<project>=GBK
