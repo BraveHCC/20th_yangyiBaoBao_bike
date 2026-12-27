@@ -1,0 +1,8 @@
+startState: "WALK"
+ZhuiTongDistance: 175
+ZhuiTongBiLi: 0.2
+ZhuiTongWidth: 30
+TurnSignROIStart_col: 200
+TurnSignROIStart_row: 440
+TurnSignROIEnd_col: 200
+TurnSignROIEnd_row: 440

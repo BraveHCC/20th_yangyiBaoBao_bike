@@ -10,3 +10,16 @@ desktop.ini
 *.bak
 *.tmp
 temp.txt
+
+# ===== 上位机（PC）构建产物与运行数据 =====
+upper_computer_pc/program/mybuild/
+upper_computer_pc/program/bin/program
+upper_computer_pc/program/bin/program_*
+upper_computer_pc/program/bin/vedio/
+upper_computer_pc/program/bin/debug/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.o
+*.obj
+*.exe

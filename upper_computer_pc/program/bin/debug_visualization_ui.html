@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Visualization</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f0f0f0; }
+        .container { max-width: 1440px; margin: 0 auto; }
+        .header { text-align: center; margin-bottom: 20px; }
+        .content { display: flex; flex-wrap: wrap; gap: 20px; }
+        .image-section { flex: 1; min-width: 480px; }
+        .console-section { flex: 1; min-width: 480px; }
+
+        .image-container, .console-container {
+            border: 1px solid #ddd;
+            padding: 10px;
+            background-color: white;
+        }
+
+        .image-container {
+            position: relative;
+            overflow: hidden;
+        }
+
+        .image-title, .console-title { margin-bottom: 10px; font-weight: bold; }
+        img { max-width: 100%; height: auto; display: block; }
+
+        .control-btn {
+            margin-top: 10px;
+            padding: 8px 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+        .control-btn:hover { background-color: #45a049; }
+        .control-btn.paused { background-color: #f44336; }
+        .control-btn.paused:hover { background-color: #d32f2f; }
+
+        .variable-tree {
+            border: 1px solid #ccc;
+            background: #fdfdfd;
+            padding: 8px;
+            height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+        }
+        .var-item {
+            padding: 6px 8px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .var-left {
+            display:flex;
+            gap:12px;
+            align-items:center;
+            min-width: 150px;
+        }
+        .var-name { font-weight: 600; }
+        .var-type { font-size: 12px; color:#666; }
+
+        .var-value {
+            min-width: 120px;
+            text-align: right;
+        }
+
+        .var-input { width: 140px; font-size: 14px; }
+
+        .event-console {
+            height: 160px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            padding: 10px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            background-color: #000;
+            color: #0f0;
+            margin-top: 10px;
+        }
+
+        .selection-box {
+            position: absolute;
+            border: 2px solid red;
+            box-sizing: border-box;
+            pointer-events: none;
+        }
+        .selection-label {
+            position: absolute;
+            top: 0; left: 0;
+            transform: translate(0, -100%);
+            background: rgba(255,255,255,0.8);
+            color: red;
+            font-size: 12px;
+            padding: 1px 3px;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>Debug Visualization</h1>
+        <p>Real-time visualization of debug overlays and console messages</p>
+    </div>
+
+    <div class="content">
+        <!-- Image section -->
+        <div class="image-section">
+            <div class="image-title">Debug Image Stream</div>
+            <div class="image-container">
+                <img id="debugImage" src="/mjpeg" alt="Debug Image Stream" onerror="handleImageError(this)">
+
+                <div id="imageResolution" style="margin-top:5px; font-size:14px; color:#333;">
+                    Resolution: --
+                </div>
+
+                <button id="controlButton" class="control-btn" onclick="toggleStreaming()">Pause</button>
+            </div>
+        </div>
+
+        <!-- Console section -->
+        <div class="console-section">
+            <div class="console-title">Console</div>
+            <div class="console-container">
+
+                <h3>Variables (Real-time)</h3>
+                <div id="variableTree" class="variable-tree"></div>
+
+                <h3>Property Variables</h3>
+                <div id="propertyTree" class="variable-tree"></div>
+
+                <h3>Events</h3>
+                <div id="eventConsole" class="event-console"></div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/* ========= STREAMING CONTROL ========= */
+let isStreamingPaused = false;
+let consoleInterval = null;
+
+function toggleStreaming() {
+    isStreamingPaused = !isStreamingPaused;
+    const button = document.getElementById('controlButton');
+
+    if (isStreamingPaused) {
+        button.textContent = 'Start';
+        button.classList.add('paused');
+        clearInterval(consoleInterval);
+        document.getElementById('debugImage').src =
+            'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    } else {
+        button.textContent = 'Pause';
+        button.classList.remove('paused');
+        startStreaming();
+    }
+}
+
+function startStreaming() {
+    document.getElementById('debugImage').src = '/mjpeg';
+    consoleInterval = setInterval(updateEvents, 160);
+}
+
+/* ========= EVENTS ========= */
+async function updateEvents() {
+    if (isStreamingPaused) return;
+
+    try {
+        const response = await fetch('/events');
+        if (!response.ok) return;
+        const text = await response.text();
+
+        const eventConsole = document.getElementById('eventConsole');
+        eventConsole.textContent = text;
+        eventConsole.scrollTop = eventConsole.scrollHeight;
+
+    } catch (_) {}
+}
+
+/* ========= RENDER LIST ========= */
+function renderList(rootId, vars, nodeFactory, updateUrl) {
+    const root = document.getElementById(rootId);
+    if (!root._itemsByName) root._itemsByName = {};
+    const cache = root._itemsByName;
+
+    if (!vars.length) {
+        root.innerHTML = "No variables";
+        Object.keys(cache).forEach(k => delete cache[k]);
+        return;
+    }
+
+    const alive = new Set();
+
+    vars.forEach(v => {
+        alive.add(v.name);
+        let item = cache[v.name];
+
+        if (!item) {
+            item = nodeFactory(v, updateUrl);
+            cache[v.name] = item;
+            root.appendChild(item);
+        } else {
+            const val = item.querySelector(".var-current");
+            if (val) val.textContent = v.value;
+        }
+    });
+
+    Object.keys(cache).forEach(name => {
+        if (!alive.has(name)) {
+            if (cache[name].parentNode === root)
+                root.removeChild(cache[name]);
+            delete cache[name];
+        }
+    });
+}
+
+/* ========= VARIABLE ROW ========= */
+function makeRowNode(v, updateUrl) {
+    const item = document.createElement("div");
+    item.className = "var-item";
+    item.dataset.name = v.name;
+
+    const left = document.createElement("div");
+    left.className = "var-left";
+
+    const nameSpan = document.createElement("div");
+    nameSpan.className = "var-name";
+    nameSpan.textContent = v.name;
+
+    const typeSpan = document.createElement("div");
+    typeSpan.className = "var-type";
+    typeSpan.textContent = `(${v.type})`;
+
+    left.appendChild(nameSpan);
+    left.appendChild(typeSpan);
+
+    const editBox = document.createElement("input");
+    editBox.className = "var-input";
+    editBox.placeholder = "input new value here";
+
+    const currentSpan = document.createElement("div");
+    currentSpan.className = "var-value var-current";
+    currentSpan.textContent = v.value;
+
+    editBox.onkeydown = async e => {
+        if (e.key === "Enter" && editBox.value !== "") {
+            try {
+                await fetch(updateUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        name: v.name, type: v.type, value: editBox.value
+                    })
+                });
+            } catch (_) {}
+        }
+    };
+
+    item.appendChild(left);
+    item.appendChild(editBox);
+    item.appendChild(currentSpan);
+
+    return item;
+}
+
+/* ========= VARIABLES ========= */
+async function updateVariables() {
+    try {
+        const r = await fetch("/variables");
+        if (!r.ok) return;
+        const json = await r.json();
+        renderList("variableTree", json.variables || [], makeRowNode, "/update_variable");
+    } catch (_) {}
+}
+
+/* ========= PROPERTY VARIABLES ========= */
+async function updatePropertyVariables() {
+    try {
+        const r = await fetch("/property_variables");
+        if (!r.ok) return;
+        const json = await r.json();
+        renderList("propertyTree", json.variables || [], makeRowNode, "/update_property_variable");
+    } catch (_) {}
+}
+
+/* ========= IMAGE ERROR ========= */
+function handleImageError(img) {
+    img.src =
+        'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="%23f0f0f0"/><text x="240" y="180" font-family="Arial" font-size="16" fill="%23666" text-anchor="middle">Image not available</text></svg>';
+}
+
+/* ========= BOX SELECTION ========= */
+let isDrawing = false;
+let startX = 0, startY = 0;
+let currentBox = null;
+let lastRect = null;
+
+function attachBoxSelection() {
+    const img = document.getElementById('debugImage');
+    const container = img.parentElement;
+
+    container.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+
+        const rect = container.getBoundingClientRect();
+        startX = e.clientX - rect.left;
+        startY = e.clientY - rect.top;
+
+        isDrawing = true;
+
+        currentBox = document.createElement("div");
+        currentBox.className = "selection-box";
+
+        const label = document.createElement("div");
+        label.className = "selection-label";
+        label.textContent = "";
+
+        currentBox.appendChild(label);
+        currentBox.style.left = `${startX}px`;
+        currentBox.style.top = `${startY}px`;
+
+        container.appendChild(currentBox);
+        lastRect = { x: startX, y: startY, w: 0, h: 0 };
+    });
+
+    container.addEventListener('mousemove', e => {
+        if (!isDrawing || !currentBox) return;
+        const rect = container.getBoundingClientRect();
+        let x = e.clientX - rect.left;
+        let y = e.clientY - rect.top;
+
+        x = Math.max(0, Math.min(x, rect.width));
+        y = Math.max(0, Math.min(y, rect.height));
+
+        const left = Math.min(startX, x);
+        const top = Math.min(startY, y);
+        const width = Math.abs(x - startX);
+        const height = Math.abs(y - startY);
+
+        Object.assign(currentBox.style, {
+            left: `${left}px`,
+            top: `${top}px`,
+            width: `${width}px`,
+            height: `${height}px`
+        });
+
+        lastRect = { x: left, y: top, w: width, h: height };
+    });
+
+    function finish() {
+        if (!isDrawing || !currentBox) return;
+        isDrawing = false;
+
+        if (!lastRect || lastRect.w < 3 || lastRect.h < 3) {
+            currentBox.remove();
+        } else {
+            const label = currentBox.querySelector(".selection-label");
+            const x = Math.round(lastRect.x);
+            const y = Math.round(lastRect.y);
+            const w = Math.round(lastRect.w);
+            label.textContent = `(${x}, ${y}) w=${w}`;
+        }
+
+        currentBox = null;
+        lastRect = null;
+    }
+
+    container.addEventListener('mouseup', e => { if (e.button === 0) finish(); });
+    container.addEventListener('mouseleave', finish);
+}
+
+/* ========= MJPEG AUTO RECONNECT ========= */
+let lastFrameTime = Date.now();
+
+document.getElementById("debugImage").addEventListener("load", () => {
+    lastFrameTime = Date.now();
+});
+
+function restartStream() {
+    const img = document.getElementById("debugImage");
+    img.src = "";
+    setTimeout(() => { img.src = "/mjpeg"; }, 30);
+}
+
+setInterval(() => {
+    if (!isStreamingPaused) {
+        if (Date.now() - lastFrameTime > 15000) {
+            console.log("MJPEG frozen → reconnect");
+            restartStream();
+        }
+    }
+}, 300);
+
+/* ========= IMAGE RESOLUTION ========= */
+function updateImageResolution() {
+    const img = document.getElementById("debugImage");
+    const res = document.getElementById("imageResolution");
+
+    if (!img.complete) return;
+
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+
+    if (w > 0 && h > 0) {
+        res.textContent = `Resolution: ${w} x ${h}`;
+    }
+}
+
+/* ========= INIT ========= */
+window.onload = function() {
+    startStreaming();
+
+    updateVariables();
+    updatePropertyVariables();
+
+    setInterval(updateVariables, 30);
+    setInterval(updatePropertyVariables, 300);
+
+    attachBoxSelection();
+
+    document.getElementById("debugImage")
+        .addEventListener("load", updateImageResolution);
+
+    setInterval(updateImageResolution, 500);
+};
+
+/* ========= AUTO PAGE RELOAD EVERY 10 SECONDS ========= */
+// setInterval(() => {
+//     if (!isStreamingPaused) {  // 如果暂停，就不刷新
+//         location.reload();
+//     }
+// }, 10000); // 10 秒
+</script>
+</body>
+</html>

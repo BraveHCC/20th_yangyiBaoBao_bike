@@ -1,0 +1,6 @@
+controllerConfigFilePath: "./controller_config.yaml"
+plannerConfigFilePath: "./planner_config.yaml"
+image: 0
+T: 33
+maxTurnStep: 23
+videoPath: "./vedio/xvxian/edges_output2.mp4"
